@@ -10,6 +10,7 @@ import '../../core/services/profile_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/round_icon_button.dart';
+import '../../routes.dart';
 import '../auth/auth_repository.dart';
 import '../notifications/notification_settings_page.dart';
 
@@ -86,6 +87,41 @@ class _ProfilePageState extends State<ProfilePage> {
         backgroundColor: AppColors.ink,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ));
+  }
+
+  /// Logout dipindah dari bottom nav ke sini. Bila "Ingat saya" aktif, token
+  /// tetap tersimpan sehingga sidik jari bisa membuka sesi lagi.
+  Future<void> _confirmLogout() async {
+    HapticFeedback.mediumImpact();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text('Keluar dari WanderGeo?', style: AppTheme.heading(18)),
+        content: const Text(
+          'Kamu akan kembali ke halaman login. Bila "Ingat saya" aktif, kamu '
+          'bisa masuk lagi dengan sidik jari.',
+          style: TextStyle(color: AppColors.muted, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _repo.logout();
+    if (!mounted) return;
+    Navigator.of(context)
+        .pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
   }
 
   Future<void> _choosePhotoSource() async {
@@ -693,6 +729,14 @@ class _ProfilePageState extends State<ProfilePage> {
             title: 'Login biometrik',
             subtitle: 'Sidik jari atau wajah membuka sesi yang tersimpan',
           ),
+          const _TileDivider(),
+          _SettingTile(
+            icon: Icons.logout_rounded,
+            title: 'Keluar',
+            subtitle: 'Akhiri sesi di perangkat ini',
+            danger: true,
+            onTap: _confirmLogout,
+          ),
         ],
       ),
     );
@@ -829,12 +873,16 @@ class _SettingTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.onTap,
+    this.danger = false,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
+
+  /// Aksi berbahaya (Keluar): ikon dan judul merah, tanpa panah.
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
@@ -847,11 +895,15 @@ class _SettingTile extends StatelessWidget {
             Container(
               width: 40,
               height: 40,
-              decoration: const BoxDecoration(
-                color: AppColors.sea,
+              decoration: BoxDecoration(
+                color: danger ? AppColors.error.withOpacity(.10) : AppColors.sea,
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 21, color: AppColors.teal),
+              child: Icon(
+                icon,
+                size: 21,
+                color: danger ? AppColors.error : AppColors.teal,
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -860,9 +912,10 @@ class _SettingTile extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 14.5,
+                      color: danger ? AppColors.error : null,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -878,7 +931,7 @@ class _SettingTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (onTap != null)
+            if (onTap != null && !danger)
               const Icon(Icons.chevron_right_rounded, color: AppColors.hint),
           ],
         ),
