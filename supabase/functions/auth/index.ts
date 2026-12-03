@@ -734,16 +734,28 @@ async function submitMission(b: any) {
     .eq("mission_id", m.id)
     .maybeSingle();
   const firstCompletion = passed && !prev?.completed;
+  const newBest = Math.max(prev?.best_score ?? 0, score);
   // deno-lint-ignore no-explicit-any
   const row: any = {
     user_id: user.id,
     mission_id: m.id,
-    best_score: Math.max(prev?.best_score ?? 0, score),
+    best_score: newBest,
     completed: !!prev?.completed || passed,
   };
   if (firstCompletion) row.completed_at = new Date().toISOString();
   const up = await supabase.from("user_missions").upsert(row, { onConflict: "user_id,mission_id" });
   if (up.error) throw up.error;
+
+  // Kenaikan skor terbaik dicatat untuk leaderboard mingguan. Mengulang misi
+  // tanpa memecahkan skor terbaik tidak menambah poin. Gagal mencatat tidak
+  // boleh menggagalkan misi.
+  const gained = newBest - (prev?.best_score ?? 0);
+  if (gained > 0) {
+    const ev = await supabase
+      .from("score_events")
+      .insert({ user_id: user.id, mission_id: m.id, points: gained });
+    if (ev.error) console.error("score_event", ev.error);
+  }
 
   let coins: number = user.coins ?? 0;
   let coinsEarned = 0;
@@ -1399,6 +1411,83 @@ async function feedbackDelete(b: any) {
   return json(200, { ok: true });
 }
 
+// =====================================================
+// LEADERBOARD
+//   leaderboard -> papan peringkat "weekly" (sejak Senin 00:00 WIB) atau "all"
+//                  (total skor terbaik). Urutan dan persentase dihitung di sini,
+//                  jadi aplikasi tidak bisa memalsukannya. Yang dikembalikan
+//                  hanya data tampilan: tanpa email dan tanpa id pengguna lain.
+// Bergantung pada fungsi SQL leaderboard_board (migrations/010_leaderboard.sql)
+// dan tabel score_events (diisi oleh submitMission).
+// =====================================================
+const LB_LIMIT = 50; // jumlah baris yang dikirim ke aplikasi
+const WIB_OFFSET_MS = 7 * 3_600_000; // WIB = UTC+7 (tanpa DST)
+const DAY_MS = 86_400_000;
+
+// Awal pekan berjalan: Senin 00:00 WIB, dinyatakan sebagai instan UTC.
+function weekStartWib(now = new Date()): Date {
+  const shifted = new Date(now.getTime() + WIB_OFFSET_MS);
+  const sinceMonday = (shifted.getUTCDay() + 6) % 7; // Senin = 0
+  const midnight = Date.UTC(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate(),
+  );
+  return new Date(midnight - sinceMonday * DAY_MS - WIB_OFFSET_MS);
+}
+
+// deno-lint-ignore no-explicit-any
+async function leaderboard(b: any) {
+  const user = await userFromToken(String(b.token ?? ""));
+  if (!user) return json(401, { error: "Sesi tidak valid" });
+
+  const period = b.period === "weekly" ? "weekly" : "all";
+  const since = weekStartWib();
+  const resetAt = new Date(since.getTime() + 7 * DAY_MS);
+
+  const { data, error } = await supabase.rpc("leaderboard_board", {
+    p_period: period,
+    p_since: since.toISOString(),
+  });
+  if (error) throw error;
+
+  // deno-lint-ignore no-explicit-any
+  const rows: any[] = data ?? [];
+  // deno-lint-ignore no-explicit-any
+  const toEntry = (r: any) => ({
+    rank: r.rank_no,
+    name: String(r.full_name ?? "").trim() || r.username,
+    username: r.username,
+    avatar_url: r.avatar_url,
+    points: r.points,
+    countries: r.countries,
+    is_me: r.user_id === user.id,
+  });
+
+  const entries = rows.filter((r) => r.rank_no <= LB_LIMIT).map(toEntry);
+  const mine = rows.find((r) => r.user_id === user.id);
+  // Pengguna di luar 50 besar tetap muncul, di akhir daftar.
+  if (mine && mine.rank_no > LB_LIMIT) entries.push(toEntry(mine));
+
+  const total = rows.length;
+  return json(200, {
+    period,
+    reset_at: resetAt.toISOString(),
+    total,
+    entries,
+    // null = pengguna belum punya poin pada rentang ini.
+    me: mine
+      ? {
+        rank: mine.rank_no,
+        points: mine.points,
+        countries: mine.countries,
+        // Persen penjelajah lain yang berada di bawah pengguna.
+        better_than: Math.round(((total - mine.rank_no) / total) * 100),
+      }
+      : null,
+  });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json(405, { error: "Method not allowed" });
@@ -1460,6 +1549,8 @@ Deno.serve(async (req) => {
         return await feedbackSave(body);
       case "feedback_delete":
         return await feedbackDelete(body);
+      case "leaderboard":
+        return await leaderboard(body);
       case "logout": {
         const token = String(body.token ?? "");
         if (token) {
