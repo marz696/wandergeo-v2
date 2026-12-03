@@ -141,3 +141,87 @@ class LeaderboardData {
             : null,
       );
 }
+
+/// Negara yang sudah diselesaikan pada profil publik penjelajah.
+class PublicCountryBadge {
+  const PublicCountryBadge({
+    required this.code,
+    required this.name,
+    required this.capital,
+    required this.region,
+    required this.bestScore,
+    this.flagUrl,
+    this.completedAt,
+  });
+
+  final String code;
+  final String name;
+  final String capital;
+  final String region;
+  final String? flagUrl;
+  final int bestScore;
+  final DateTime? completedAt;
+
+  factory PublicCountryBadge.fromJson(Map<String, dynamic> j) =>
+      PublicCountryBadge(
+        code: (j['code'] as String?) ?? '',
+        name: (j['name'] as String?) ?? '',
+        capital: (j['capital'] as String?) ?? '',
+        region: (j['region'] as String?) ?? 'ASEAN',
+        flagUrl: j['flag_url'] as String?,
+        bestScore: (j['best_score'] as num?)?.toInt() ?? 0,
+        completedAt:
+            DateTime.tryParse((j['completed_at'] as String?) ?? '')?.toLocal(),
+      );
+}
+
+/// Ringkasan profil publik penjelajah (dibuka dari Leaderboard).
+class PublicExplorerProfile {
+  const PublicExplorerProfile({
+    required this.name,
+    required this.username,
+    required this.title,
+    required this.totalScore,
+    required this.weeklyScore,
+    required this.countriesDone,
+    required this.countriesOpen,
+    required this.totalCountries,
+    required this.isMe,
+    required this.completedCountries,
+    this.avatarUrl,
+    this.joinedAt,
+  });
+
+  final String name;
+  final String username;
+  final String? avatarUrl;
+  final String title;
+  final int totalScore;
+  final int weeklyScore;
+  final int countriesDone;
+  final int countriesOpen;
+  final int totalCountries;
+  final DateTime? joinedAt;
+  final bool isMe;
+  final List<PublicCountryBadge> completedCountries;
+
+  factory PublicExplorerProfile.fromJson(Map<String, dynamic> j) =>
+      PublicExplorerProfile(
+        name: (j['name'] as String?) ?? (j['username'] as String? ?? '?'),
+        username: (j['username'] as String?) ?? '',
+        avatarUrl: j['avatar_url'] as String?,
+        title: (j['title'] as String?) ?? 'Petualang Pemula',
+        totalScore: (j['total_score'] as num?)?.toInt() ?? 0,
+        weeklyScore: (j['weekly_score'] as num?)?.toInt() ?? 0,
+        countriesDone: (j['countries_done'] as num?)?.toInt() ?? 0,
+        countriesOpen: (j['countries_open'] as num?)?.toInt() ?? 0,
+        totalCountries: (j['total_countries'] as num?)?.toInt() ?? 0,
+        joinedAt:
+            DateTime.tryParse((j['joined_at'] as String?) ?? '')?.toLocal(),
+        isMe: j['is_me'] == true,
+        completedCountries: [
+          for (final c in (j['completed_countries'] as List?) ?? const [])
+            PublicCountryBadge.fromJson(Map<String, dynamic>.from(c as Map)),
+        ],
+      );
+}

@@ -7,6 +7,7 @@ import 'app.dart';
 import 'core/config/app_config.dart';
 import 'features/auth/auth_repository.dart';
 import 'features/auth/login_controller.dart';
+import 'features/wishlist/data/wishlist_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +26,9 @@ Future<void> main() async {
         Provider<AuthRepository>(create: (_) => AuthRepository()),
         ChangeNotifierProvider<LoginController>(
           create: (ctx) => LoginController(ctx.read<AuthRepository>()),
+        ),
+        ChangeNotifierProvider<WishlistRepository>(
+          create: (ctx) => WishlistRepository(ctx.read<AuthRepository>()),
         ),
       ],
       child: const WanderGeoApp(),

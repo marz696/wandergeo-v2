@@ -1488,6 +1488,169 @@ async function leaderboard(b: any) {
   });
 }
 
+// =====================================================
+// PROFIL PUBLIK PENJELAJAH (dibuka dari Leaderboard)
+//   public_profile -> ringkasan profil publik tanpa data sensitif (tanpa email/id)
+// =====================================================
+// deno-lint-ignore no-explicit-any
+async function publicProfile(b: any) {
+  const viewer = await userFromToken(String(b.token ?? ""));
+  if (!viewer) return json(401, { error: "Sesi tidak valid" });
+
+  const username = String(b.username ?? "").trim();
+  if (!username) return json(400, { error: "Username harus diisi" });
+
+  const { data: target, error: uErr } = await supabase
+    .from("users")
+    .select("id, username, full_name, avatar_url, title, created_at")
+    .ilike("username", username)
+    .maybeSingle();
+  if (uErr) throw uErr;
+  if (!target) return json(404, { error: "Penjelajah tidak ditemukan" });
+
+  const since = weekStartWib();
+  const [progRes, weekRes, countriesRes, stampsRes] = await Promise.all([
+    supabase
+      .from("user_progress")
+      .select("country_code, status, best_score, updated_at")
+      .eq("user_id", target.id),
+    supabase
+      .from("score_events")
+      .select("points")
+      .eq("user_id", target.id)
+      .gte("created_at", since.toISOString()),
+    supabase
+      .from("countries")
+      .select("code, name, capital, region, flag_url"),
+    supabase
+      .from("passport_stamps")
+      .select("country_code, timestamp")
+      .eq("user_id", target.id),
+  ]);
+  if (progRes.error) throw progRes.error;
+  if (weekRes.error) throw weekRes.error;
+  if (countriesRes.error) throw countriesRes.error;
+
+  // deno-lint-ignore no-explicit-any
+  const countryMap = new Map((countriesRes.data ?? []).map((c: any) => [c.code, c]));
+  // deno-lint-ignore no-explicit-any
+  const stampTimeMap = new Map(
+    (stampsRes.data ?? [])
+      // deno-lint-ignore no-explicit-any
+      .filter((s: any) => s.country_code)
+      // deno-lint-ignore no-explicit-any
+      .map((s: any) => [s.country_code, s.timestamp]),
+  );
+
+  // deno-lint-ignore no-explicit-any
+  const progRows: any[] = progRes.data ?? [];
+  const totalScore = progRows.reduce((sum, p) => sum + (p.best_score ?? 0), 0);
+  // deno-lint-ignore no-explicit-any
+  const weeklyScore = (weekRes.data ?? []).reduce((sum: number, e: any) => sum + (e.points ?? 0), 0);
+  const openCount = progRows.filter((p) => p.status === "terbuka").length;
+  const completed = progRows
+    .filter((p) => p.status === "selesai")
+    .map((p) => {
+      const c = countryMap.get(p.country_code);
+      return {
+        code: p.country_code,
+        name: c?.name ?? p.country_code,
+        capital: c?.capital ?? "",
+        region: c?.region ?? "ASEAN",
+        flag_url: c?.flag_url ?? null,
+        best_score: p.best_score ?? 0,
+        completed_at: stampTimeMap.get(p.country_code) ?? p.updated_at,
+      };
+    })
+    .sort((a, b) => b.best_score - a.best_score);
+
+  return json(200, {
+    profile: {
+      name: String(target.full_name ?? "").trim() || target.username,
+      username: target.username,
+      avatar_url: target.avatar_url,
+      title: target.title ?? "Petualang Pemula",
+      total_score: totalScore,
+      weekly_score: weeklyScore,
+      countries_done: completed.length,
+      countries_open: openCount,
+      total_countries: (countriesRes.data ?? []).length,
+      joined_at: target.created_at,
+      is_me: target.id === viewer.id,
+      completed_countries: completed,
+    },
+  });
+}
+
+// =====================================================
+// WISHLIST & NEGARA FAVORIT
+//   wishlist_list   -> daftar negara favorit + catatan pribadi milik user
+//   wishlist_save   -> tambah favorit atau perbarui catatan negara
+//   wishlist_remove -> hapus negara dari daftar favorit
+// =====================================================
+// deno-lint-ignore no-explicit-any
+async function wishlistList(b: any) {
+  const user = await userFromToken(String(b.token ?? ""));
+  if (!user) return json(401, { error: "Sesi tidak valid" });
+
+  const { data, error } = await supabase
+    .from("user_wishlist")
+    .select("country_code, note, created_at, updated_at")
+    .eq("user_id", user.id)
+    .order("updated_at", { ascending: false });
+  if (error) throw error;
+
+  return json(200, { items: data ?? [] });
+}
+
+// deno-lint-ignore no-explicit-any
+async function wishlistSave(b: any) {
+  const user = await userFromToken(String(b.token ?? ""));
+  if (!user) return json(401, { error: "Sesi tidak valid" });
+
+  const code = String(b.country_code ?? "").trim().toUpperCase();
+  if (!code) return json(400, { error: "Kode negara tidak valid" });
+
+  const { data: country } = await supabase
+    .from("countries")
+    .select("code")
+    .eq("code", code)
+    .maybeSingle();
+  if (!country) return json(404, { error: "Negara tidak ditemukan" });
+
+  const note = String(b.note ?? "").trim().slice(0, 500);
+  const now = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("user_wishlist")
+    .upsert(
+      { user_id: user.id, country_code: code, note, updated_at: now },
+      { onConflict: "user_id,country_code" },
+    )
+    .select("country_code, note, created_at, updated_at")
+    .single();
+  if (error) throw error;
+
+  return json(200, { item: data });
+}
+
+// deno-lint-ignore no-explicit-any
+async function wishlistRemove(b: any) {
+  const user = await userFromToken(String(b.token ?? ""));
+  if (!user) return json(401, { error: "Sesi tidak valid" });
+
+  const code = String(b.country_code ?? "").trim().toUpperCase();
+  if (!code) return json(400, { error: "Kode negara tidak valid" });
+
+  const { error } = await supabase
+    .from("user_wishlist")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("country_code", code);
+  if (error) throw error;
+
+  return json(200, { ok: true });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json(405, { error: "Method not allowed" });
@@ -1551,6 +1714,14 @@ Deno.serve(async (req) => {
         return await feedbackDelete(body);
       case "leaderboard":
         return await leaderboard(body);
+      case "public_profile":
+        return await publicProfile(body);
+      case "wishlist_list":
+        return await wishlistList(body);
+      case "wishlist_save":
+        return await wishlistSave(body);
+      case "wishlist_remove":
+        return await wishlistRemove(body);
       case "logout": {
         const token = String(body.token ?? "");
         if (token) {

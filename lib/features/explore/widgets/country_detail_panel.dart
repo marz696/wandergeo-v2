@@ -25,6 +25,10 @@ class CountryDetailPanel extends StatelessWidget {
     required this.coins,
     required this.onBuyVisa,
     this.buyingVisa = false,
+    this.isFavorite = false,
+    this.note = '',
+    this.onToggleFavorite,
+    this.onEditNote,
   });
 
   final Country country;
@@ -42,6 +46,11 @@ class CountryDetailPanel extends StatelessWidget {
 
   /// true selama permintaan pembelian visa berjalan.
   final bool buyingVisa;
+
+  final bool isFavorite;
+  final String note;
+  final VoidCallback? onToggleFavorite;
+  final VoidCallback? onEditNote;
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +106,34 @@ class CountryDetailPanel extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(c.name, style: AppTheme.heading(22)),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              c.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.heading(22),
+                            ),
+                          ),
+                          if (onToggleFavorite != null)
+                            IconButton(
+                              tooltip: isFavorite
+                                  ? 'Hapus dari favorit'
+                                  : 'Simpan ke favorit',
+                              onPressed: onToggleFavorite,
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                isFavorite
+                                    ? Icons.favorite_rounded
+                                    : Icons.favorite_border_rounded,
+                                color: isFavorite
+                                    ? AppColors.error
+                                    : AppColors.muted,
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 2),
                       Text(
                         '${c.capital} · ${c.language}',
@@ -188,6 +224,59 @@ class CountryDetailPanel extends StatelessWidget {
                 );
               },
             ),
+            if (onEditNote != null) ...[
+              const SizedBox(height: 10),
+              InkWell(
+                onTap: onEditNote,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: AppColors.field,
+                    borderRadius: BorderRadius.circular(14),
+                    border:
+                        Border.all(color: AppColors.border.withOpacity(.7)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        note.trim().isNotEmpty
+                            ? Icons.sticky_note_2_rounded
+                            : Icons.edit_note_rounded,
+                        size: 18,
+                        color: note.trim().isNotEmpty
+                            ? AppColors.teal
+                            : AppColors.hint,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          note.trim().isNotEmpty
+                              ? note.trim()
+                              : 'Tambah catatan wishlist…',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: note.trim().isNotEmpty
+                                ? AppColors.ink
+                                : AppColors.hint,
+                            fontStyle: note.trim().isNotEmpty
+                                ? FontStyle.normal
+                                : FontStyle.italic,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.edit_outlined,
+                          size: 15, color: AppColors.muted),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             Row(
               children: [
