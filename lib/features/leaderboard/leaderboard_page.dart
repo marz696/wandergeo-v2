@@ -9,6 +9,7 @@ import '../auth/auth_repository.dart';
 import 'data/leaderboard_repository.dart';
 import 'models/leaderboard_models.dart';
 import 'widgets/leaderboard_widgets.dart';
+import 'widgets/public_profile_sheet.dart';
 
 /// Leaderboard: peringkat penjelajah berdasarkan poin misi.
 ///
@@ -80,6 +81,16 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
     HapticFeedback.selectionClick();
     setState(() => _period = p);
     _load();
+  }
+
+  void _openProfile(LeaderEntry entry) {
+    HapticFeedback.selectionClick();
+    PublicProfileSheet.show(
+      context,
+      repo: _repo,
+      entry: entry,
+      period: _period,
+    );
   }
 
   @override
@@ -172,7 +183,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      LeaderPodium(top: data?.podium ?? const []),
+                      LeaderPodium(
+                        top: data?.podium ?? const [],
+                        onSelect: _openProfile,
+                      ),
                     ],
                   ),
                 ),
@@ -314,7 +328,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
             delegate: SliverChildBuilderDelegate(
               (context, i) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: LeaderRow(entry: rest[i]),
+                child: LeaderRow(
+                  entry: rest[i],
+                  onTap: () => _openProfile(rest[i]),
+                ),
               ),
               childCount: rest.length,
             ),

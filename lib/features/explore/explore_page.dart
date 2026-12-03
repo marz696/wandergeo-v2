@@ -22,6 +22,8 @@ import '../mission/mission_hub_page.dart';
 import '../notifications/notification_planner.dart';
 import '../notifications/notification_prompt.dart';
 import '../tools/alat_perjalanan_page.dart';
+import '../wishlist/data/wishlist_repository.dart';
+import '../wishlist/widgets/wishlist_note_sheet.dart';
 import 'logic/recommender.dart';
 import 'models/country.dart';
 import 'widgets/country_card.dart';
@@ -100,6 +102,7 @@ class _ExplorePageState extends State<ExplorePage>
 
   CountryRegion _region = CountryRegion.asean;
   CountryStatus? _status;
+  bool _onlyFavorites = false;
   SortMode _sort = SortMode.distance;
   String _query = '';
   String? _selected;
@@ -112,6 +115,9 @@ class _ExplorePageState extends State<ExplorePage>
     super.initState();
     _loadLocation();
     _loadCountries();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<WishlistRepository>().ensureLoaded();
+    });
   }
 
   @override
@@ -173,8 +179,10 @@ class _ExplorePageState extends State<ExplorePage>
       : GeoUtils.haversineKm(_user!.lat, _user!.lng, c.lat, c.lng);
 
   List<Country> _matches(Country? recommended) {
+    final wishlist = context.read<WishlistRepository>();
     final q = _query.trim().toLowerCase();
     final list = _pool.where((c) {
+      if (_onlyFavorites && !wishlist.isFavorite(c.code)) return false;
       if (_status != null && c.status != _status) return false;
       if (q.isEmpty) return true;
       return c.name.toLowerCase().contains(q) ||
@@ -354,6 +362,31 @@ class _ExplorePageState extends State<ExplorePage>
     Navigator.of(context).push(AlatPerjalananPage.route(currency: currency));
   }
 
+  Future<void> _toggleFavorite(Country c) async {
+    HapticFeedback.selectionClick();
+    final added = await context.read<WishlistRepository>().toggleFavorite(c.code);
+    if (!mounted) return;
+    _toast(added
+        ? '${c.name} disimpan ke Wishlist.'
+        : '${c.name} dihapus dari Wishlist.');
+  }
+
+  Future<void> _editNote(Country c) async {
+    HapticFeedback.selectionClick();
+    final repo = context.read<WishlistRepository>();
+    final updated = await WishlistNoteSheet.show(
+      context,
+      country: c,
+      initialNote: repo.noteFor(c.code),
+    );
+    if (updated == null || !mounted) return;
+    await repo.saveNote(c.code, updated);
+    if (!mounted) return;
+    _toast(updated.isEmpty
+        ? 'Catatan ${c.name} dihapus.'
+        : 'Catatan ${c.name} disimpan ke Wishlist.');
+  }
+
   void _rebuildPages(int initial) {
     final old = _pages;
     _pages = PageController(viewportFraction: .82, initialPage: initial);
@@ -488,6 +521,7 @@ class _ExplorePageState extends State<ExplorePage>
     final navSpace = 92 + mq.padding.bottom;
     _fitPad = EdgeInsets.fromLTRB(24, safeTop + 210, 24, navSpace + 150);
 
+    final wishlist = context.watch<WishlistRepository>();
     final pool = _pool;
     final recommended = recommendNext(pool, _user);
     final items = _matches(recommended);
@@ -519,6 +553,10 @@ class _ExplorePageState extends State<ExplorePage>
         coins: context.read<AuthRepository>().currentUser?.coins ?? 0,
         buyingVisa: _buyingVisa,
         onBuyVisa: () => _buyVisa(selected),
+        isFavorite: wishlist.isFavorite(selected.code),
+        note: wishlist.noteFor(selected.code),
+        onToggleFavorite: () => _toggleFavorite(selected),
+        onEditNote: () => _editNote(selected),
       );
     } else if (_countries.isEmpty) {
       panel = const SizedBox(
@@ -549,6 +587,8 @@ class _ExplorePageState extends State<ExplorePage>
                 recommended:
                     recommended?.code == c.code && _query.trim().isEmpty,
                 highlighted: c.code == _selected,
+                isFavorite: wishlist.isFavorite(c.code),
+                onToggleFavorite: () => _toggleFavorite(c),
                 onTap: () => _focus(c, sheet: true),
               ),
             );
@@ -852,6 +892,8 @@ class _ExplorePageState extends State<ExplorePage>
   }
 
   Widget _chipsRow(List<Country> pool) {
+    final wishlist = context.read<WishlistRepository>();
+    final favCount = pool.where((c) => wishlist.isFavorite(c.code)).length;
     int n(CountryStatus s) => pool.where((c) => c.status == s).length;
     final defs = <(String, CountryStatus?)>[
       ('Semua · ${pool.length}', null),
@@ -865,15 +907,36 @@ class _ExplorePageState extends State<ExplorePage>
       child: Row(
         children: [
           RegionToggle(region: _region, onChanged: _setRegion),
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: _FilterPill(
+              label: 'Favorit · $favCount',
+              icon: _onlyFavorites
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+              iconColor: _onlyFavorites ? const Color(0xFFFF8A80) : AppColors.error,
+              selected: _onlyFavorites,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                _filtersChanged(() {
+                  _onlyFavorites = !_onlyFavorites;
+                  if (_onlyFavorites) _status = null;
+                });
+              },
+            ),
+          ),
           for (final d in defs)
             Padding(
               padding: const EdgeInsets.only(left: 8),
               child: _FilterPill(
                 label: d.$1,
-                selected: _status == d.$2,
+                selected: !_onlyFavorites && _status == d.$2,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  _filtersChanged(() => _status = d.$2);
+                  _filtersChanged(() {
+                    _onlyFavorites = false;
+                    _status = d.$2;
+                  });
                 },
               ),
             ),
@@ -888,11 +951,15 @@ class _FilterPill extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.icon,
+    this.iconColor,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final IconData? icon;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -914,14 +981,23 @@ class _FilterPill extends StatelessWidget {
               BoxShadow(color: AppColors.ink.withOpacity(.14), blurRadius: 10),
             ],
           ),
-          child: AnimatedDefaultTextStyle(
-            duration: const Duration(milliseconds: 220),
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: selected ? Colors.white : AppColors.deepNavy,
-            ),
-            child: Text(label),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 15, color: iconColor),
+                const SizedBox(width: 5),
+              ],
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 220),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : AppColors.deepNavy,
+                ),
+                child: Text(label),
+              ),
+            ],
           ),
         ),
       ),

@@ -13,6 +13,8 @@ import '../../core/widgets/round_icon_button.dart';
 import '../../routes.dart';
 import '../auth/auth_repository.dart';
 import '../notifications/notification_settings_page.dart';
+import '../wishlist/data/wishlist_repository.dart';
+import '../wishlist/wishlist_page.dart';
 
 /// Profil: foto, nama, gelar, progres paspor, dan akun.
 ///
@@ -54,6 +56,9 @@ class _ProfilePageState extends State<ProfilePage> {
     super.initState();
     _user = _repo.currentUser;
     _refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<WishlistRepository>().ensureLoaded();
+    });
   }
 
   Future<void> _refresh() async {
@@ -683,6 +688,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Widget _settings() {
+    final wishlistCount = context.watch<WishlistRepository>().count;
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -715,6 +721,15 @@ class _ProfilePageState extends State<ProfilePage> {
             icon: Icons.mail_outline_rounded,
             title: 'Email',
             subtitle: _user?.email ?? '–',
+          ),
+          const _TileDivider(),
+          _SettingTile(
+            icon: Icons.favorite_border_rounded,
+            title: 'Wishlist & Negara Favorit',
+            subtitle: wishlistCount == 0
+                ? 'Simpan negara tujuan & catatanmu'
+                : '$wishlistCount negara disimpan',
+            onTap: () => Navigator.of(context).push(WishlistPage.route()),
           ),
           const _TileDivider(),
           _SettingTile(

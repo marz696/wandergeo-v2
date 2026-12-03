@@ -400,10 +400,13 @@ class _ProgressBar extends StatelessWidget {
 /// Tiga teratas. Urutan tampil: peringkat 2, 1, 3. Slot yang belum terisi
 /// ditampilkan kosong.
 class LeaderPodium extends StatelessWidget {
-  const LeaderPodium({super.key, required this.top});
+  const LeaderPodium({super.key, required this.top, this.onSelect});
 
   /// 0 sampai 3 entri, urut dari peringkat 1.
   final List<LeaderEntry> top;
+
+  /// Dipanggil saat salah satu slot podium yang terisi diketuk.
+  final ValueChanged<LeaderEntry>? onSelect;
 
   /// Tinggi total podium (sebagian bawahnya tertutup sheet daftar).
   static const double height = 290;
@@ -412,16 +415,43 @@ class LeaderPodium extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final second = _at(1);
+    final first = _at(0);
+    final third = _at(2);
     return SizedBox(
       height: height,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Expanded(child: _PodiumSlot(place: 2, entry: _at(1))),
+          Expanded(
+            child: _PodiumSlot(
+              place: 2,
+              entry: second,
+              onTap: second == null || onSelect == null
+                  ? null
+                  : () => onSelect!(second),
+            ),
+          ),
           const SizedBox(width: 10),
-          Expanded(child: _PodiumSlot(place: 1, entry: _at(0))),
+          Expanded(
+            child: _PodiumSlot(
+              place: 1,
+              entry: first,
+              onTap: first == null || onSelect == null
+                  ? null
+                  : () => onSelect!(first),
+            ),
+          ),
           const SizedBox(width: 10),
-          Expanded(child: _PodiumSlot(place: 3, entry: _at(2))),
+          Expanded(
+            child: _PodiumSlot(
+              place: 3,
+              entry: third,
+              onTap: third == null || onSelect == null
+                  ? null
+                  : () => onSelect!(third),
+            ),
+          ),
         ],
       ),
     );
@@ -429,10 +459,11 @@ class LeaderPodium extends StatelessWidget {
 }
 
 class _PodiumSlot extends StatelessWidget {
-  const _PodiumSlot({required this.place, required this.entry});
+  const _PodiumSlot({required this.place, required this.entry, this.onTap});
 
   final int place;
   final LeaderEntry? entry;
+  final VoidCallback? onTap;
 
   bool get _first => place == 1;
   double get _avatarSize => switch (place) { 1 => 80.0, 2 => 68.0, _ => 58.0 };
@@ -441,19 +472,23 @@ class _PodiumSlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = entry;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        // Ruang untuk mahkota di atas avatar juara 1.
-        if (_first) const SizedBox(height: 16),
-        _avatar(e),
-        const SizedBox(height: 6),
-        _name(e),
-        const SizedBox(height: 6),
-        _pill(e),
-        const SizedBox(height: 10),
-        _step(),
-      ],
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          // Ruang untuk mahkota di atas avatar juara 1.
+          if (_first) const SizedBox(height: 16),
+          _avatar(e),
+          const SizedBox(height: 6),
+          _name(e),
+          const SizedBox(height: 6),
+          _pill(e),
+          const SizedBox(height: 10),
+          _step(),
+        ],
+      ),
     );
   }
 
@@ -667,9 +702,10 @@ class LeaderRingsPainter extends CustomPainter {
 // ---------------------------------------------------------------------------
 
 class LeaderRow extends StatelessWidget {
-  const LeaderRow({super.key, required this.entry});
+  const LeaderRow({super.key, required this.entry, this.onTap});
 
   final LeaderEntry entry;
+  final VoidCallback? onTap;
 
   static const _pastels = [
     Color(0xFFE6F0F5),
@@ -685,90 +721,96 @@ class LeaderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final me = entry.isMe;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: me ? const Color(0xFFE3F4F6) : Colors.white,
+    return Material(
+      color: me ? const Color(0xFFE3F4F6) : Colors.white,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
+        side: BorderSide(
           color: me ? AppColors.teal : AppColors.border,
           width: me ? 1.4 : 1,
         ),
       ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 30,
-            child: Text(
-              '${entry.rank}',
-              style: AppTheme.heading(
-                16,
-                color: me ? AppColors.teal : AppColors.muted,
-              ),
-            ),
-          ),
-          LeaderAvatar(
-            entry: entry,
-            size: 44,
-            fill: me ? AppColors.lightTeal : _pastel,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        entry.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    ),
-                    if (me) ...[
-                      const SizedBox(width: 8),
-                      const LeaderMeBadge(),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${entry.title} · ${entry.countries} negara',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: AppColors.muted,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 30,
+                child: Text(
+                  '${entry.rank}',
+                  style: AppTheme.heading(
+                    16,
+                    color: me ? AppColors.teal : AppColors.muted,
                   ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                _pts(entry.points),
-                style: AppTheme.heading(
-                  18,
-                  color: AppColors.ink,
-                  weight: FontWeight.w800,
+              ),
+              LeaderAvatar(
+                entry: entry,
+                size: 44,
+                fill: me ? AppColors.lightTeal : _pastel,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            entry.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ),
+                        if (me) ...[
+                          const SizedBox(width: 8),
+                          const LeaderMeBadge(),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${entry.title} · ${entry.countries} negara',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const Text(
-                'poin',
-                style: TextStyle(fontSize: 11.5, color: AppColors.hint),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    _pts(entry.points),
+                    style: AppTheme.heading(
+                      18,
+                      color: AppColors.ink,
+                      weight: FontWeight.w800,
+                    ),
+                  ),
+                  const Text(
+                    'poin',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.hint),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
